@@ -11,8 +11,6 @@ class SpmbController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $publishedOnly = $this->parseBoolean($request->query('published_only'), true);
-
         $validated = $request->validate([
             'tahun' => ['required', 'integer', 'min:2000', 'max:2100'],
             'jenis_data' => ['nullable', 'string', 'max:150'],
@@ -28,9 +26,8 @@ class SpmbController extends Controller
                 }
             }]);
 
-        if ($publishedOnly === true) {
-            $query->where('is_published', true);
-        }
+        // API publik hanya untuk data yang sudah dipublish.
+        $query->where('is_published', true);
 
         $records = $query->orderBy('judul_spmb')->get();
 
@@ -42,7 +39,7 @@ class SpmbController extends Controller
             'meta' => [
                 'tahun' => (int) $validated['tahun'],
                 'jenis_data' => $validated['jenis_data'] ?? null,
-                'published_only' => $publishedOnly,
+                'published_only' => true,
                 'total_pelaksanaan' => $records->count(),
                 'total_detail' => $records->sum(fn ($record) => $record->details->count()),
             ],
@@ -52,15 +49,13 @@ class SpmbController extends Controller
 
     public function byJudul(Request $request): JsonResponse
     {
-        $publishedOnly = $this->parseBoolean($request->query('published_only'), false);
-
         $validated = $request->validate([
             'judul_spmb' => ['required', 'string', 'max:255'],
         ]);
 
         $record = PelaksanaanSpmb::query()
             ->where('judul_spmb', $validated['judul_spmb'])
-            ->when($publishedOnly === true, fn ($query) => $query->where('is_published', true))
+            ->where('is_published', true)
             ->with(['details' => function ($detailQuery) {
                 $detailQuery->orderBy('urutan')->orderBy('id');
             }])
@@ -72,7 +67,7 @@ class SpmbController extends Controller
                 'message' => 'Data SPMB tidak ditemukan.',
                 'meta' => [
                     'judul_spmb' => $validated['judul_spmb'],
-                    'published_only' => $publishedOnly,
+                    'published_only' => true,
                 ],
                 'data' => null,
             ], 404);
@@ -83,20 +78,11 @@ class SpmbController extends Controller
             'message' => 'Data SPMB berhasil diambil.',
             'meta' => [
                 'judul_spmb' => $validated['judul_spmb'],
-                'published_only' => $publishedOnly,
+                'published_only' => true,
                 'total_detail' => $record->details->count(),
             ],
             'data' => $this->serializePelaksanaan($record),
         ]);
-    }
-
-    private function parseBoolean(mixed $value, bool $default): bool
-    {
-        if ($value === null || $value === '') {
-            return $default;
-        }
-
-        return filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? $default;
     }
 
     private function serializePelaksanaan(PelaksanaanSpmb $pelaksanaan): array
